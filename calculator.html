@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Legacy Hub Payroll System</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <style>
+    body {
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: #f4f6f9;
+      margin: 2rem;
+      color: #2c3e50;
+    }
+    h1 {
+      text-align: center;
+      color: #6c2dc7;
+      margin-bottom: 0.5rem;
+    }
+    .brand-header {
+      text-align: center;
+      margin-bottom: 2rem;
+    }
+    .brand-header img {
+      width: 90px;
+      margin-bottom: 0.5rem;
+    }
+    .container {
+      max-width: 950px;
+      margin: 0 auto;
+      padding: 1.5rem;
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+    }
+    label {
+      font-weight: bold;
+      margin-top: 0.5rem;
+      display: block;
+    }
+    input, select {
+      width: 100%;
+      padding: 0.6rem;
+      margin-top: 0.3rem;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      font-size: 0.95rem;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1rem;
+    }
+    button {
+      margin-top: 1rem;
+      padding: 0.7rem 1rem;
+      font-size: 0.95rem;
+      border: none;
+      background-color: #6c2dc7;
+      color: white;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: 0.3s;
+    }
+    button:hover { background-color: #4b1f90; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 1rem;
+    }
+    th, td {
+      text-align: center;
+      padding: 10px;
+      border: 1px solid #ddd;
+    }
+    th { background: #6c2dc7; color: #fff; }
+    tr:nth-child(even) td { background: #f4f6f9; }
+    .net-pay { color: #6c2dc7; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <div class="brand-header">
+    <img src="file:///C:/Users/ashle/Downloads/Legacy%20Hub%20Virtual%20Staffing%20Logo.png" alt="Legacy Hub Logo" />
+    <h1>Legacy Hub Payroll System</h1>
+    <p><em>Professional Virtual Assistants</em></p>
+  </div>
+
+  <div class="container">
+    <h2>Add Employee</h2>
+    <div class="grid">
+      <div><label>Name</label><input type="text" id="name"></div>
+      <div><label>Position</label><input type="text" id="position"></div>
+      <div><label>Hours Worked</label><input type="number" id="hours" min="0"></div>
+      <div><label>Hourly Rate (₱)</label><input type="number" id="rate" min="0"></div>
+      <div><label>Absences (days)</label><input type="number" id="absences" value="0"></div>
+      <div><label>Bonus / Allowance (₱)</label><input type="number" id="allowances" value="0"></div>
+      <div><label>Other Deductions (₱)</label><input type="number" id="deductions" value="0"></div>
+      <div>
+        <label>Gov’t Deduction</label>
+        <select id="govDed">
+          <option value="0">None</option>
+          <option value="0.11">SSS (11%)</option>
+          <option value="0.03">PhilHealth (3%)</option>
+          <option value="0.02">Pag-IBIG (2%)</option>
+        </select>
+      </div>
+      <div><label>Cutoff Start</label><input type="date" id="cutoffStart"></div>
+      <div><label>Cutoff End</label><input type="date" id="cutoffEnd"></div>
+    </div>
+    <button onclick="addEmployee()">➕ Add Employee</button>
+
+    <h2>Employee Payroll List</h2>
+    <table id="payrollTable">
+      <thead>
+        <tr>
+          <th>Name</th><th>Position</th><th>Cutoff</th><th>Gross Pay</th><th>Deductions</th><th class="net-pay">Net Pay</th><th>Actions</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <button onclick="downloadAll()">📥 Download All Payslips (PDF)</button>
+  </div>
+
+  <script>
+    const HOURS_PER_DAY = 8;
+    let employees = [];
+    let logoBase64 = "";
+
+    // Load logo (convert to base64)
+    fetch("LegacyHubLogo.png")
+      .then(res => res.blob())
+      .then(blob => {
+        const reader = new FileReader();
+        reader.onloadend = () => { logoBase64 = reader.result; };
+        reader.readAsDataURL(blob);
+      });
+
+    function formatCurrency(num) {
+      return "₱" + num.toLocaleString("en-PH", { minimumFractionDigits:2 });
+    }
+
+    function addEmployee() {
+      const name = document.getElementById("name").value || "N/A";
+      const position = document.getElementById("position").value || "N/A";
+      const hours = parseFloat(document.getElementById("hours").value) || 0;
+      const rate = parseFloat(document.getElementById("rate").value) || 0;
+      const absences = parseFloat(document.getElementById("absences").value) || 0;
+      const allowances = parseFloat(document.getElementById("allowances").value) || 0;
+      const deductions = parseFloat(document.getElementById("deductions").value) || 0;
+      const govDedRate = parseFloat(document.getElementById("govDed").value) || 0;
+      const cutoffStart = document.getElementById("cutoffStart").value || "N/A";
+      const cutoffEnd = document.getElementById("cutoffEnd").value || "N/A";
+
+      let regularHours = Math.min(hours, 80);
+      let overtimeHours = Math.max(0, hours - 80);
+      let regularPay = regularHours * rate;
+      let overtimePay = overtimeHours * rate * 1.5;
+      let grossPay = regularPay + overtimePay + allowances;
+      let absenceDed = absences * HOURS_PER_DAY * rate;
+      let govDed = grossPay * govDedRate;
+      let netPay = grossPay - absenceDed - deductions - govDed;
+
+      const employee = { name, position, cutoffStart, cutoffEnd, regularPay, overtimePay, allowances, grossPay, absenceDed, deductions, govDed, netPay };
+      employees.push(employee);
+      updateTable();
+    }
+
+    function updateTable() {
+      const tbody = document.querySelector("#payrollTable tbody");
+      tbody.innerHTML = "";
+      employees.forEach((emp, i) => {
+        tbody.innerHTML += `
+          <tr>
+            <td>${emp.name}</td>
+            <td>${emp.position}</td>
+            <td>${emp.cutoffStart} → ${emp.cutoffEnd}</td>
+            <td>${formatCurrency(emp.grossPay)}</td>
+            <td>${formatCurrency(emp.absenceDed + emp.deductions + emp.govDed)}</td>
+            <td class="net-pay">${formatCurrency(emp.netPay)}</td>
+            <td>
+              <button onclick="downloadPDF(${i})">📄 Payslip</button>
+              <button onclick="removeEmployee(${i})">❌ Remove</button>
+            </td>
+          </tr>`;
+      });
+    }
+
+    function removeEmployee(i) {
+      employees.splice(i,1);
+      updateTable();
+    }
+
+    // Advanced Payslip PDF with logo + design
+    function downloadPDF(i) {
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF("p", "mm", "a4");
+      const e = employees[i];
+
+      // Header with logo + branding bar
+      doc.setFillColor(108, 45, 199);
+      doc.rect(0, 0, 210, 30, "F");
+
+      if (logoBase64) {
+        doc.addImage(logoBase64, "PNG", 15, 5, 20, 20);
+      }
+
+      doc.setFontSize(16);
+      doc.setTextColor(255, 255, 255);
+      doc.text("LEGACY HUB VIRTUAL STAFFING", 105, 15, { align: "center" });
+      doc.setFontSize(11);
+      doc.text("Professional Virtual Assistants", 105, 23, { align: "center" });
+
+      // Payslip Title
+      doc.setFontSize(14);
+      doc.setTextColor(0, 0, 0);
+      doc.text("PAYSLIP", 105, 42, { align: "center" });
+      doc.setDrawColor(108, 45, 199);
+      doc.line(70, 45, 140, 45);
+
+      // Employee Info
+      doc.setFontSize(11);
+      doc.text(`Employee: ${e.name}`, 20, 60);
+      doc.text(`Position: ${e.position}`, 20, 67);
+      doc.text(`Cutoff Period: ${e.cutoffStart} → ${e.cutoffEnd}`, 20, 74);
+
+      // Earnings & Deductions
+      let startY = 90;
+      doc.setFillColor(240, 240, 240);
+      doc.rect(20, startY, 80, 8, "F");
+      doc.rect(110, startY, 80, 8, "F");
+      doc.setFontSize(12);
+      doc.text("EARNINGS", 22, startY + 6);
+      doc.text("DEDUCTIONS", 112, startY + 6);
+
+      // Earnings
+      startY += 15;
+      doc.setFontSize(11);
+      doc.text("Regular Pay", 22, startY);
+      doc.text(formatCurrency(e.regularPay), 95, startY, { align: "right" });
+
+      startY += 8;
+      doc.text("Overtime Pay", 22, startY);
+      doc.text(formatCurrency(e.overtimePay), 95, startY, { align: "right" });
+
+      startY += 8;
+      doc.text("Allowances", 22, startY);
+      doc.text(formatCurrency(e.allowances), 95, startY, { align: "right" });
+
+      // Deductions
+      let dedY = 105;
+      doc.text("Absences", 112, dedY);
+      doc.text(formatCurrency(e.absenceDed), 190, dedY, { align: "right" });
+
+      dedY += 8;
+      doc.text("Other Deductions", 112, dedY);
+      doc.text(formatCurrency(e.deductions), 190, dedY, { align: "right" });
+
+      dedY += 8;
+      doc.text("Gov’t Deductions", 112, dedY);
+      doc.text(formatCurrency(e.govDed), 190, dedY, { align: "right" });
+
+      // Gross Pay
+      startY += 25;
+      doc.setFontSize(12);
+      doc.setTextColor(0, 0, 0);
+      doc.text("Gross Pay:", 22, startY);
+      doc.text(formatCurrency(e.grossPay), 95, startY, { align: "right" });
+
+      // Net Pay Highlight
+      startY += 20;
+      doc.setFillColor(108, 45, 199);
+      doc.rect(20, startY - 8, 170, 14, "F");
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(14);
+      doc.text(`Net Pay: ${formatCurrency(e.netPay)}`, 105, startY, { align: "center" });
+
+      // Footer
+      doc.setFontSize(9);
+      doc.setTextColor(120, 120, 120);
+      doc.text("This is a system-generated payslip. No signature required.", 105, 285, { align: "center" });
+
+      doc.save(`${e.name}-Payslip.pdf`);
+    }
+
+    function downloadAll() {
+      employees.forEach((e, i) => downloadPDF(i));
+    }
+  </script>
+</body>
+</html>
